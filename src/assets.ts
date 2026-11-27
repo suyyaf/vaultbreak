@@ -11,6 +11,7 @@ export interface CharacterAsset {
   root: TransformNode;
   animations: Map<string, AnimationGroup>;
   current?: AnimationGroup;
+  playing?: string;
   play: (name: string, loop?: boolean, speed?: number) => void;
   stop: () => void;
   dispose: () => void;
@@ -84,10 +85,14 @@ export async function loadCharacter(scene: Scene, kind: CharacterKind, parent: T
     play(name, loop = true, speed = 1) {
       const next = animations.get(name) ?? animations.get('Idle');
       if (!next) return;
-      if (asset.current === next) { if (!next.isPlaying) next.start(loop, speed); return; }
+      if (asset.current === next) {
+        if (!next.isPlaying && loop) next.start(loop, speed);
+        return;
+      }
       asset.current?.stop();
       next.start(loop, speed);
       asset.current = next;
+      asset.playing = name;
     },
     stop() {
       asset.current?.stop();

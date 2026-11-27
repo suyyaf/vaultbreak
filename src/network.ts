@@ -1,5 +1,6 @@
 import { GameMode, ZombieKind } from './modes';
 import { AcidProjectile, GrenadeState } from './equipment';
+import { PerkId } from './perks';
 
 export interface EnemyState {
   id: number;
@@ -26,6 +27,7 @@ export interface PlayerState {
   reviveProgress: number;
   kills: number;
   health: number;
+  perk: PerkId;
 }
 
 export interface WorldState {

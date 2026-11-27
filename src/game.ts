@@ -1,5 +1,5 @@
 import {
-  Color3, Color4, DirectionalLight, Engine, GlowLayer, HemisphericLight,
+  Color3, Color4, DirectionalLight, DynamicTexture, Engine, GlowLayer, HemisphericLight,
   Mesh, MeshBuilder, Ray, Scene, SceneInstrumentation, StandardMaterial, TransformNode, UniversalCamera, Vector2, Vector3
 } from '@babylonjs/core';
 import { getWeapon, Loadout, WeaponId, WeaponSpec, WEAPONS } from './weapons';
@@ -118,6 +118,7 @@ export class Game {
   private networkSentAt = 0;
   private networkStartedAt = 0;
   private readonly teammates = new Map<string, TransformNode>();
+  private readonly teammateAssets = new Map<string, CharacterAsset>();
   private lastWorld?: WorldState;
   private downed = false;
   private reviveTarget?: string;
@@ -344,6 +345,8 @@ export class Game {
     this.downed = false;
     this.events.onRoom('', 0);
     this.events.onSquad([]);
+    for (const asset of this.teammateAssets.values()) asset.dispose();
+    this.teammateAssets.clear();
     for (const model of this.teammates.values()) model.dispose();
     this.teammates.clear();
   }
@@ -419,15 +422,24 @@ export class Game {
       if (player.id === this.playerId) continue;
       connected.add(player.id);
       let model = this.teammates.get(player.id);
-      if (!model) { model = this.createTeammate(player.id); this.teammates.set(player.id, model); }
+      const perk = PERKS[player.perk] ? player.perk : 'runner';
+      if (!model) { model = this.createTeammate(player.id, perk); this.teammates.set(player.id, model); }
+      const hasRig = this.teammateAssets.has(player.id);
+      model.metadata = { ...model.metadata, downed: player.downed, perk: player.perk };
       this.teammateTargets.set(player.id, { position: new Vector3(player.x, player.y - 1.7, player.z), yaw: player.yaw });
-      model.rotation.z = player.downed ? -1.35 : 0;
-      model.scaling.y = player.downed ? 0.65 : 1;
+      model.rotation.z = player.downed && !hasRig ? -1.35 : 0;
+      model.scaling.y = player.downed && !hasRig ? 0.65 : 1;
     }
-    for (const [id, model] of this.teammates) if (!connected.has(id)) { model.dispose(); this.teammates.delete(id); }
+    for (const [id, model] of this.teammates) {
+      if (connected.has(id)) continue;
+      this.teammateAssets.get(id)?.dispose();
+      this.teammateAssets.delete(id);
+      model.dispose();
+      this.teammates.delete(id);
+    }
   }
 
-  private createTeammate(id: string) {
+  private createTeammate(id: string, perk: PerkId) {
     const root = new TransformNode(`teammate ${id}`, this.scene);
     const armor = this.material(new Color3(0.2, 0.33, 0.35));
     const accent = this.material(new Color3(0.4, 0.9, 0.95), 0.8);
@@ -451,8 +463,53 @@ export class Game {
     part(0.11, 0.11, 0.95, 0.28, 1.35, 0.1, armor);
     const barrel = part(0.055, 0.055, 0.35, 0.28, 1.35, 0, armor);
     barrel.position.z = 0.6;
-    root.metadata = { limbs: root.getChildMeshes().filter((mesh) => mesh.name === 'operative').slice(2, 4) };
+    root.metadata = { limbs: root.getChildMeshes().filter((mesh) => mesh.name === 'operative').slice(2, 4), perk };
+    this.addTeammateTag(root, id, perk);
+    void this.upgradeTeammate(id, perk, root);
     return root;
+  }
+
+  private addTeammateTag(root: TransformNode, id: string, perk: PerkId) {
+    const texture = new DynamicTexture(`teammate tag ${id}`, { width: 384, height: 96 }, this.scene, false);
+    texture.hasAlpha = true;
+    const context = texture.getContext() as unknown as CanvasRenderingContext2D;
+    context.clearRect(0, 0, 384, 96);
+    context.fillStyle = 'rgba(7,12,9,0.78)';
+    context.fillRect(4, 12, 376, 72);
+    context.fillStyle = '#d9f277';
+    context.font = '700 34px Arial';
+    context.textAlign = 'center';
+    context.textBaseline = 'middle';
+    context.fillText(`${id} / ${PERKS[perk].name}`, 192, 49);
+    texture.update();
+    const material = new StandardMaterial(`teammate tag material ${id}`, this.scene);
+    material.diffuseTexture = texture;
+    material.opacityTexture = texture;
+    material.emissiveColor = Color3.White();
+    material.disableLighting = true;
+    material.backFaceCulling = false;
+    const tag = MeshBuilder.CreatePlane('teammate tag', { width: 1.5, height: 0.38 }, this.scene);
+    tag.parent = root;
+    tag.position.y = 2.32;
+    tag.billboardMode = Mesh.BILLBOARDMODE_Y;
+    tag.material = material;
+    tag.isPickable = false;
+  }
+
+  private async upgradeTeammate(id: string, perk: PerkId, root: TransformNode) {
+    try {
+      const asset = await loadCharacter(this.scene, perk, root);
+      if (root.isDisposed()) { asset.dispose(); return; }
+      for (const mesh of root.getChildMeshes()) {
+        if (!mesh.name.startsWith(`${perk}:`) && !mesh.name.startsWith('operator gear') && mesh.name !== 'teammate tag') mesh.setEnabled(false);
+      }
+      this.addOperatorGear(perk, asset);
+      this.teammateAssets.set(id, asset);
+      root.metadata.hasRig = true;
+      asset.play(root.metadata.downed ? 'Death' : 'Idle', !root.metadata.downed);
+    } catch {
+      console.warn('Teammate character asset could not be loaded; procedural fallback remains active.');
+    }
   }
 
   start() {
@@ -1397,10 +1454,18 @@ export class Game {
     for (const [id, target] of this.teammateTargets) {
       const model = this.teammates.get(id);
       if (!model) continue;
+      const moving = Vector3.Distance(model.position, target.position) > 0.04;
       model.position = Vector3.Lerp(model.position, target.position, blend);
       model.rotation.y += Math.atan2(Math.sin(target.yaw - model.rotation.y), Math.cos(target.yaw - model.rotation.y)) * blend;
       const limbs = model.metadata?.limbs as Mesh[] | undefined;
-      if (limbs && Vector3.Distance(model.position, target.position) > 0.04) limbs.forEach((limb, index) => { limb.rotation.x = Math.sin(performance.now() * 0.009 + index * Math.PI) * 0.4; });
+      if (limbs && moving) limbs.forEach((limb, index) => { limb.rotation.x = Math.sin(performance.now() * 0.009 + index * Math.PI) * 0.4; });
+      const asset = this.teammateAssets.get(id);
+      const downed = !!model.metadata?.downed;
+      if (asset) {
+        if (downed) {
+          if (asset.playing !== 'Death') asset.play('Death', false);
+        } else asset.play(characterClip(model.metadata?.perk as PerkId, moving, false, false));
+      }
     }
   }
 

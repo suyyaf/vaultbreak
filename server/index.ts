@@ -84,7 +84,7 @@ class Room {
     if (!this.clients.size) this.mode = mode;
     this.clients.add(client);
     client.room = this.code;
-    client.player = { id: client.player.id, x: (this.clients.size - 1) * 1.5, y: 1.7, z: 17, yaw: 0, pitch: 0, downed: false, reviveProgress: 0, kills: 0, health: 100 };
+    client.player = { id: client.player.id, x: (this.clients.size - 1) * 1.5, y: 1.7, z: 17, yaw: 0, pitch: 0, downed: false, reviveProgress: 0, kills: 0, health: 100, perk: client.perk };
     this.send(client, { type: 'joined', id: client.player.id, room: this.code });
     this.send(client, { type: 'equipment', grenades: client.grenades, medkits: client.medkits });
     if (!this.timer) this.timer = setInterval(() => this.tick(), 50);
@@ -171,6 +171,7 @@ class Room {
       client.weapon = data.weapon === 'pistol' || data.weapon === 'shotgun' || data.weapon === 'smg' || data.weapon === 'ak' ? data.weapon : 'rifle';
       const perk = String(data.perk ?? '') as PerkId;
       if (PERKS[perk]) client.perk = perk;
+      client.player.perk = client.perk;
       const value = data.loadout as Loadout;
       client.loadout = { optic: !!value.optic, grip: !!value.grip, magazine: !!value.magazine };
     }
@@ -386,7 +387,7 @@ const wss = new WebSocketServer({ port });
 const rooms = new Map<string, Room>();
 let nextId = 1;
 wss.on('connection', (ws) => {
-  const client: Client = { ws, room: '', health: 100, weapon: 'rifle', perk: 'runner', loadout: { optic: false, grip: false, magazine: false }, nextShotAt: 0, downedAt: 0, reviveStartedAt: 0, reviverId: '', grenades: GRENADE_CAPACITY, nextGrenadeAt: 0, medkits: 2, nextMedkitAt: 0, player: { id: `P${nextId++}`, x: 0, y: 1.7, z: 17, yaw: 0, pitch: 0, downed: false, reviveProgress: 0, kills: 0, health: 100 } };
+  const client: Client = { ws, room: '', health: 100, weapon: 'rifle', perk: 'runner', loadout: { optic: false, grip: false, magazine: false }, nextShotAt: 0, downedAt: 0, reviveStartedAt: 0, reviverId: '', grenades: GRENADE_CAPACITY, nextGrenadeAt: 0, medkits: 2, nextMedkitAt: 0, player: { id: `P${nextId++}`, x: 0, y: 1.7, z: 17, yaw: 0, pitch: 0, downed: false, reviveProgress: 0, kills: 0, health: 100, perk: 'runner' } };
   ws.on('message', (raw) => {
     try {
       const data = JSON.parse(raw.toString()) as { type: string; room?: string; mode?: string };

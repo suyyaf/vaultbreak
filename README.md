@@ -73,7 +73,9 @@ Dungeon hostiles carry visible rifles with aiming poses and attack muzzle flashe
 
 Shots scale by hit region: **2× head, 1× torso, and 0.65× arms/legs**, using the actual impact point and enemy scale. Co-op validates and applies the same multipliers. Health packs and their resupply are server-authoritative in co-op.
 
-Co-op includes a squad HUD with each player's health, downed state, and individual eliminations. Grenades are server-authoritative in co-op, including damage and elimination credit; collecting ammunition resupplies both carried grenades.
+Co-op includes a squad HUD with each player's health, downed state, and individual eliminations. Remote teammates use their selected operator's rigged model, class equipment, callsign plate, locomotion animation, and downed death pose; the operator class is synchronized by the server. Grenades are server-authoritative in co-op, including damage and elimination credit; collecting ammunition resupplies both carried grenades.
+
+With the server running, `npm run check:coop` starts two simulated clients with different operator classes and verifies that both classes round-trip through the server state.
 
 Zombie waves introduce fast, fragile runners, slow durable brutes, and ranged Spitters from wave two. Heavy infected and the Warden display an attack wind-up; Spitters use a glowing ground warning before launching acid. Co-op acid movement, collisions, cover blocking, and damage are server-authoritative.
 

@@ -7,7 +7,8 @@
     "dev": "vite --host 0.0.0.0",
     "server": "tsx server/index.ts",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview --host 0.0.0.0"
+    "preview": "vite preview --host 0.0.0.0",
+    "check:coop": "node scripts/check-coop-perks.mjs"
   },
   "dependencies": {
     "@babylonjs/core": "^8.0.0",
